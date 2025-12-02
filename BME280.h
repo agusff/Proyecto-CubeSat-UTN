@@ -1,14 +1,14 @@
-#ifndef BME680_H
-#define BME680_H
+#ifndef BME280_H
+#define BME280_H
 
 #include <Wire.h>
 #include <Adafruit_Sensor.h>
-#include <Adafruit_BME680.h>
+#include <Adafruit_BME280.h>
 
-class BME680Sensor {
+class BME280Sensor {
   private:
     uint8_t sda, scl;
-    Adafruit_BME680 bme;
+    Adafruit_BME280 bme;
     TwoWire* _wire;
 
     float temp, press, hum;

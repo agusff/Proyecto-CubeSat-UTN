@@ -1,6 +1,7 @@
-#include "BME680.h"
+#include "BME280.h"
 #include "MPU9250.h"
 #include "MSD.h"
+#include "LoRa.h"
 #include "Wire.h"
 #include "HT_st7735.h"
 #include "HT_TinyGPS++.h"
@@ -9,25 +10,29 @@
 #define VGNSS_CTRL 3
 #define SDA_Pin 21        //I2C para sensores
 #define SCL_Pin 37
-#define CS_PIN 36         //Conexion al modulo SD
-#define SCK_PIN 12
-#define MISO_PIN 11
-#define MOSI_PIN 9
+#define CS_PIN 4//36         //Conexion al modulo SD
+#define SCK_PIN 18//12
+#define MISO_PIN 17//11
+#define MOSI_PIN 5//9
+
+#define KEY "UTNCubeSat"
 
 
 TinyGPSPlus GPS;
 HT_st7735 st7735;
 
 //Objetos de las clases
-BME680Sensor BME680;
+BME280Sensor BME280;
 MPU9250Sensor MPU9250;
 SD_Card Sd(CS_PIN, SCK_PIN, MISO_PIN, MOSI_PIN);
+LoRa LORA;
 
 //Bandera de verificacion de conexion
-bool bme680_ok = false;
+bool bme280_ok = false;
 bool mpu9250_ok = false;
 bool sd_ok = false;
 bool gps_ok = false;
+bool lora_ok = false;
 
 //Variables del loop
 unsigned long PrevTime1 = 0;
@@ -59,17 +64,26 @@ void setup() {
   st7735.st7735_fill_screen(ST7735_BLACK);
 
   //Inicializacion I2C de sensores
-  BME680.setWire(&Wire);
+  BME280.setWire(&Wire);
   MPU9250.setWire(&Wire);
+
+  //inicializacion Comunicacion LoRa
+  if(!LORA.begin()){
+    Serial.print("Error al inicializar comunicacion LoRa");
+    st7735.st7735_write_str(0, 0, (String)"LoRa Error");
+  }else{
+    lora_ok = true;
+    Serial.println("LoRa Listo. Comunicacion en funcionamiento");
+   } 
   
   //Inicializacion de sensores
-  if(!BME680.begin()){
-    Serial.println("Error al iniciar BME680");
-	  st7735.st7735_write_str(0, 0, (String)"BME680 Error");
+  if(!BME280.begin()){
+    Serial.println("Error al iniciar BME280");
+	  st7735.st7735_write_str(0, 0, (String)"BME280 Error");
    }else{
-    bme680_ok = true;
-    Serial.println("BME680 Listo. Esperando comienzo de mision");
-	  st7735.st7735_write_str(0, 0, (String)"BME680 Ready");
+    bme280_ok = true;
+    Serial.println("BME280 Listo. Esperando comienzo de mision");
+	  st7735.st7735_write_str(0, 0, (String)"BME280 Ready");
    } 
 
   if(!MPU9250.begin()){
@@ -118,8 +132,8 @@ void stopRequested(){
 }
 
 //Verifica si los sensores estan conectados
-void status(bool &bme680_ok, bool &mpu9250, bool &sd_ok){
-  bme680_ok = BME680.isConnected();
+void status(bool &bme280_ok, bool &mpu9250, bool &sd_ok){
+  bme280_ok = BME280.isConnected();
   mpu9250_ok = MPU9250.isConnected();
   sd_ok = Sd.status();
 }
@@ -138,7 +152,7 @@ String utc3(){     // Convierte la hora a UTC-3
 
 void loop() {
 
-  status(bme680_ok, mpu9250_ok, sd_ok);    //Verifica sensores
+  status(bme280_ok, mpu9250_ok, sd_ok);    //Verifica sensores
   bool btnState = digitalRead(BTN);
   
   if (btnState == HIGH && btnLastState == LOW) {      // Se presionó el botón
@@ -162,17 +176,17 @@ void loop() {
       GPS.encode(Serial1.read());
     }
 
-    //Funcionamiento del BME680
-    if(bme680_ok){
-      BME680.readData();
-      if(bme680_ok){ st7735.st7735_write_str(0, 0, (String)"BME680: ok");
+    //Funcionamiento del BME280
+    if(bme280_ok){
+      BME280.readData();
+      if(bme280_ok){ st7735.st7735_write_str(0, 0, (String)"BME280: ok");
 
-      temp = BME680.getTemp();
-      press = BME680.getPress();
-      hum = BME680.getHum();
+      temp = BME280.getTemp();
+      press = BME280.getPress();
+      hum = BME280.getHum();
 
     }else{
-      st7735.st7735_write_str(0, 0, (String)"BME680: Er");
+      st7735.st7735_write_str(0, 0, (String)"BME280: Er");
 
       temp = -1;
       press = -1;
@@ -208,9 +222,7 @@ void loop() {
       st7735.st7735_write_str(0, 60, (String)hour);
     }
 
-    if(sd_ok){
-      st7735.st7735_write_str(0, 40, (String)"SD: ok");
-      String sensorData = 
+    String sensorData = 
         String(hour) + ";" +
         String(temp, 2) + ";" + 
         String(press, 2) + ";" + 
@@ -221,11 +233,21 @@ void loop() {
         String(gx, 2) + ";" +
         String(gy, 2) + ";" +
         String(gz, 2);
+
+    if(sd_ok){
+      st7735.st7735_write_str(0, 40, (String)"SD: ok");
       if(Sd.log(sensorData)){
         Serial.print("Datos Guardados");
       }else {Serial.print("Error al Guardar");}
     }else {
       st7735.st7735_write_str(0, 40, (String)"SD: Er");
+    }
+
+    if(lora_ok){
+      String dataToSend = String(KEY) + ";" + sensorData;
+      if(LORA.send(dataToSend)){
+        Serial.print("Datos Enviados");
+      }else {Serial.print("Error al Enviar");}
     }
 
   Serial.print("Hour: ");
